@@ -251,6 +251,7 @@ bundle exec putpaws awesome-api-staging ecs:run launch=seed dry=true
 | `capacity_provider=` / `task_role=` / `ephemeral_storage=` | `FARGATE` or `FARGATE_SPOT` / task role ARN / GiB |
 | `save=name` | save the resolved launch into `launch.json` under that name. An existing name shows the diff and asks first |
 | `dry=true` | show the resolved launch and start nothing |
+| `started_by=` / `group=` | `startedBy` / `group` of the started task. Default `putpaws-run` (`putpaws-shell` on `ecs:shell`); never saved into a launch |
 | `wait=true` / `ttl=` / `keep=true` | how this run behaves; never saved into a launch |
 
 With neither `launch=` nor `target=` / `network=`, the launches of the environment are listed to choose from.
@@ -274,6 +275,11 @@ bundle exec putpaws awesome-api-staging ecs:shell launch=app keep=true
 
 Temporary tasks are launched with `group` / `started_by` set to `putpaws-run` or `putpaws-shell`,
 so you can identify them on the AWS console and on the task list of `ecs:attach` / `ecs:forward`.
+Pass `started_by=` / `group=` to label a run yourself, Ex: to tell who or which job started it.
+
+```
+bundle exec putpaws awesome-api-staging ecs:run launch=seed started_by=nightly-batch group=seed
+```
 
 ### Launch
 

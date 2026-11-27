@@ -58,23 +58,24 @@ namespace :ecs do
     system(*cmd)
   end
 
-  desc "Run a command on a temporary ECS task started from a launch. The task terminates itself when the command finishes. (Ex) launch=app cmd='bundle exec rake db:migrate' wait=true cpu=1024 memory=2048 save=name dry=true"
+  desc "Run a command on a temporary ECS task started from a launch. The task terminates itself when the command finishes. (Ex) launch=app cmd='bundle exec rake db:migrate' wait=true cpu=1024 memory=2048 save=name dry=true started_by=name group=name"
   task :run do
     request = Putpaws::Ecs::LaunchRequest.new(application: fetch(:app), prompt: Putpaws::Prompt.safe)
+    labels = request.labels('putpaws-run')
     launch = request.resolve
     if launch.command.nil? && !request.dry?
       raise Putpaws::Error, "Please specify a command like: cmd='bundle exec rake db:migrate' (or save `command` in the launch)"
     end
     next unless request.save!(launch)
     if request.dry?
-      puts JSON.pretty_generate(launch.describe)
+      puts JSON.pretty_generate(launch.describe.merge(labels))
       next
     end
 
     runner = Putpaws::Ecs::RunCommand.new(launch)
-    ecs_task = runner.run_ecs_task(started_by: 'putpaws-run', group: 'putpaws-run')
+    ecs_task = runner.run_ecs_task(**labels)
     task_id = ecs_task.task_arn.split('/').last
-    puts "Task started: #{task_id} [putpaws-run]"
+    puts "Task started: #{task_id} [#{labels[:group]}]"
 
     if ENV['wait']
       puts "Waiting for the task to stop..."
@@ -121,24 +122,25 @@ namespace :ecs do
     end
   end
 
-  desc "Start a temporary ECS task from a launch and attach to it. The command is replaced by sleep, so the task terminates itself when ttl passes (default 30m). (Ex) launch=app ttl=45m keep=true cpu=256 memory=512 dry=true"
+  desc "Start a temporary ECS task from a launch and attach to it. The command is replaced by sleep, so the task terminates itself when ttl passes (default 30m). (Ex) launch=app ttl=45m keep=true cpu=256 memory=512 dry=true started_by=name group=name"
   task :shell do
     request = Putpaws::Ecs::LaunchRequest.new(application: fetch(:app), prompt: Putpaws::Prompt.safe)
+    labels = request.labels('putpaws-shell')
     ttl = Putpaws::Ecs::RunCommand.parse_ttl(ENV['ttl'])
     resolved = request.resolve
     next unless request.save!(resolved)
     # Everything follows the launch except the command.
     launch = resolved.with(command: "sleep #{ttl}")
     if request.dry?
-      puts JSON.pretty_generate(launch.describe)
+      puts JSON.pretty_generate(launch.describe.merge(labels))
       next
     end
 
     runner = Putpaws::Ecs::RunCommand.new(launch)
     puts "Launching a temporary task which terminates itself after #{ttl} seconds"
-    ecs_task = runner.run_ecs_task(started_by: 'putpaws-shell', group: 'putpaws-shell')
+    ecs_task = runner.run_ecs_task(**labels)
     task_id = ecs_task.task_arn.split('/').last
-    puts "Task started: #{task_id} [putpaws-shell]"
+    puts "Task started: #{task_id} [#{labels[:group]}]"
 
     begin
       puts "Waiting for the task to be attachable..."

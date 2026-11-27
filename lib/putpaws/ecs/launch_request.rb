@@ -11,6 +11,7 @@ module Putpaws::Ecs
   #   target=... network=... cmd='...'     assembled on the spot, nothing saved
   #   save=seed-small                      save what was resolved under that name
   #   dry=true                             show what was resolved, start nothing
+  #   started_by=... group=...             label the started task (not part of a launch)
   class LaunchRequest
     # command-line parameter => launch field
     OVERRIDE_PARAMS = {
@@ -63,6 +64,22 @@ module Putpaws::Ecs
 
     def save_name
       present?('save') ? params['save'].strip : nil
+    end
+
+    # How the started task is labeled on ECS (RunTask startedBy / group), so
+    # that it can be told apart from the tasks of the service. Like wait= and
+    # ttl=, this belongs to the run and is never saved into a launch.
+    def started_by(default)
+      present?("started_by") ? params["started_by"].strip : default
+    end
+
+    def group(default)
+      present?("group") ? params["group"].strip : default
+    end
+
+    # The labels of this run, for RunCommand#run_ecs_task.
+    def labels(default)
+      {started_by: started_by(default), group: group(default)}
     end
 
     def launch_config

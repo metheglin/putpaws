@@ -98,6 +98,33 @@ class LaunchRequestTest < Putpaws::TestCase
     assert_empty prompt.questions
   end
 
+  def test_labels_default_to_the_command_and_can_be_given
+    write_project
+    assert_equal({started_by: "putpaws-run", group: "putpaws-run"}, request({"launch" => "app"}).labels("putpaws-run"))
+    assert_equal(
+      {started_by: "nightly-batch", group: "putpaws-shell"},
+      request({"started_by" => " nightly-batch ", "group" => ""}).labels("putpaws-shell")
+    )
+    assert_equal(
+      {started_by: "putpaws-run", group: "seed"},
+      request({"group" => "seed"}).labels("putpaws-run")
+    )
+  end
+
+  def test_labels_are_sent_to_ecs_and_never_become_part_of_the_launch
+    write_project
+    req = request({"launch" => "seed", "started_by" => "nightly-batch", "group" => "seed", "save" => "labeled"})
+    launch = req.resolve
+    assert req.save!(launch)
+    assert_equal read_json("#{ENVIRONMENT}/launch.json")["seed"], read_json("#{ENVIRONMENT}/launch.json")["labeled"]
+
+    client = Aws::ECS::Client.new(region: REGION, stub_responses: true)
+    Putpaws::Ecs::RunCommand.new(launch, ecs_client: client).run_ecs_task(**req.labels("putpaws-run"))
+    sent = client.api_requests.first[:params]
+    assert_equal "nightly-batch", sent[:started_by]
+    assert_equal "seed", sent[:group]
+  end
+
   def test_run_task_params
     write_project
     launch = request({'launch' => 'seed', 'cpu' => '8192', 'capacity_provider' => 'FARGATE_SPOT'}).resolve

@@ -29,6 +29,21 @@ class CliTest < Putpaws::TestCase
     assert_equal 'minaone-production-seed', data['target']['task_definition']
   end
 
+  def test_dry_run_shows_how_the_task_would_be_labeled
+    write_project
+    out, ok = putpaws(ENVIRONMENT, "ecs:run", "launch=seed", "dry=true")
+    assert ok, out
+    assert_equal %w[putpaws-run putpaws-run], JSON.parse(out).values_at("started_by", "group")
+
+    out, ok = putpaws(ENVIRONMENT, "ecs:run", "launch=seed", "started_by=nightly-batch", "group=seed", "dry=true")
+    assert ok, out
+    assert_equal %w[nightly-batch seed], JSON.parse(out).values_at("started_by", "group")
+
+    out, ok = putpaws(ENVIRONMENT, "ecs:shell", "launch=app", "group=debug", "dry=true")
+    assert ok, out
+    assert_equal %w[putpaws-shell debug], JSON.parse(out).values_at("started_by", "group")
+  end
+
   def test_shell_replaces_only_the_command
     write_project
     out, ok = putpaws(ENVIRONMENT, 'ecs:shell', 'launch=seed', 'ttl=10m', 'dry=true')
