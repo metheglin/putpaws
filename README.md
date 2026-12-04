@@ -356,6 +356,35 @@ bundle exec putpaws awesome-api-staging log:tail since=1d for=3h
 gem 'putpaws'
 ```
 
+### Shell completion
+
+Tab completes environments, tasks, parameter names and their values
+(launches, schedules, networks and targets are read from `.putpaws/` of the current directory).
+It works for `putpaws`, `bin/putpaws` and `./bin/putpaws`, but not after `bundle exec`:
+the shell picks the completion by the first word, which would be `bundle`.
+Use a binstub (`bundle binstubs putpaws`) to type `bin/putpaws` instead.
+
+zsh: save the script into a directory of `fpath` once (re-run after updating putpaws)
+
+```
+mkdir -p ~/.zsh/completions
+bundle exec putpaws completion zsh > ~/.zsh/completions/_putpaws
+# ~/.zshrc, before compinit:
+fpath=(~/.zsh/completions $fpath)
+```
+
+bash (3.2 or later):
+
+```
+bundle exec putpaws completion bash > ~/.putpaws-completion.bash
+# ~/.bashrc:
+. ~/.putpaws-completion.bash
+```
+
+`eval "$(putpaws completion zsh)"` (after `compinit`) or `eval "$(putpaws completion bash)"`
+also works when `putpaws` is on PATH, at the cost of starting Ruby on every new shell.
+Values are read with `ruby`, so it has to be on PATH.
+
 ## Settings
 
 ### `.putpaws/<environment>/application.json`

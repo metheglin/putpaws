@@ -9,7 +9,7 @@ Gem::Specification.new do |s|
   s.description  = "aws fargate based infra management"
   s.authors      = ["metheglin"]
   s.email        = "pigmybank@gmail.com"
-  s.files        = Dir["{lib}/**/*.rb", "{lib}/**/*.rake", "{lib}/**/*.json", "{lib}/**/*.erb", "bin/*", "LICENSE", "*.md", "lib/Putpawsfile"]
+  s.files        = Dir["{lib}/**/*.rb", "{lib}/**/*.rake", "{lib}/**/*.json", "{lib}/**/*.erb", "{lib}/**/*.sh", "bin/*", "LICENSE", "*.md", "lib/Putpawsfile"]
   s.homepage     = "https://rubygems.org/gems/putpaws"
   s.executables  = %w(putpaws)
   s.require_path = 'lib'

@@ -1,3 +1,8 @@
 #!/usr/bin/env ruby
+# `putpaws completion <shell>` prints a script without loading rake or aws-sdk.
+if ARGV.first == 'completion'
+  require "putpaws/completion"
+  exit Putpaws::Completion.run(ARGV.drop(1))
+end
 require "putpaws/all"
 Putpaws::Application.new.run
