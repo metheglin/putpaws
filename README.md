@@ -360,30 +360,44 @@ gem 'putpaws'
 
 Tab completes environments, tasks, parameter names and their values
 (launches, schedules, networks and targets are read from `.putpaws/` of the current directory).
-It works for `putpaws`, `bin/putpaws` and `./bin/putpaws`, but not after `bundle exec`:
-the shell picks the completion by the first word, which would be `bundle`.
-Use a binstub (`bundle binstubs putpaws`) to type `bin/putpaws` instead.
-
-zsh: save the script into a directory of `fpath` once (re-run after updating putpaws)
+Set it up once (zsh or bash, picked from `$SHELL`), then open a new terminal:
 
 ```
-mkdir -p ~/.zsh/completions
-bundle exec putpaws completion zsh > ~/.zsh/completions/_putpaws
-# ~/.zshrc, before compinit:
-fpath=(~/.zsh/completions $fpath)
+bundle exec putpaws completion install
 ```
 
-bash (3.2 or later):
+It works for `putpaws`, `bin/putpaws`, `bundle exec putpaws` and an alias such as
+`alias putpaws='bundle exec putpaws'`.
+
+What `install` changes, and nothing else:
+
+- writes the script to `~/.putpaws/completion.zsh` (or `completion.bash`)
+- adds one line that loads it to the end of `~/.zshrc` (or `~/.bashrc`), between marks.
+  The previous file is kept as `~/.zshrc.putpaws.bak`
 
 ```
-bundle exec putpaws completion bash > ~/.putpaws-completion.bash
-# ~/.bashrc:
-. ~/.putpaws-completion.bash
+# >>> putpaws completion >>>
+[ -f "$HOME/.putpaws/completion.zsh" ] && . "$HOME/.putpaws/completion.zsh"
+# <<< putpaws completion <<<
 ```
 
-`eval "$(putpaws completion zsh)"` (after `compinit`) or `eval "$(putpaws completion bash)"`
-also works when `putpaws` is on PATH, at the cost of starting Ruby on every new shell.
-Values are read with `ruby`, so it has to be on PATH.
+The script changes no shell option and no `fpath`. In zsh it registers completion for `putpaws`,
+and for `bundle` only when nothing else completes `bundle` (to follow `bundle exec putpaws`).
+zsh needs its completion system started (`autoload -Uz compinit && compinit` in `~/.zshrc`,
+which oh-my-zsh and the like do); without it, the shell still starts quietly and `status` tells you.
+
+```
+# What is installed, and whether a new shell picks it up. Changes nothing.
+bundle exec putpaws completion status
+
+# Undo: remove the lines and the files (asks first)
+bundle exec putpaws completion uninstall
+```
+
+Re-run `install` after updating putpaws to refresh the script; `status` tells when it is outdated.
+Deleting `~/.putpaws/completion.zsh` alone also turns it off. Values are read with `ruby`, so it has
+to be on PATH. To set it up yourself instead, `putpaws completion zsh|bash` prints the script
+(as a zsh `#compdef` file it also works from a directory in `fpath`).
 
 ## Settings
 

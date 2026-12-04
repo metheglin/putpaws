@@ -20,9 +20,24 @@ _putpaws() {
   return ret
 }
 
-# Loaded from a file in $fpath (autoload via #compdef), or with eval.
+# `bundle exec putpaws ...`, and an alias to it: zsh completes the line with
+# the alias expanded, so its first word is `bundle`. Hand it to _putpaws.
+_putpaws_bundle() {
+  if (( CURRENT > 3 )) && [[ $words[2] == exec && ${words[3]:t} == putpaws ]]; then
+    shift 2 words
+    (( CURRENT -= 2 ))
+    _putpaws
+  else
+    _default
+  fi
+}
+
+# Loaded from a file in $fpath (autoload via #compdef), or sourced after
+# compinit (`putpaws completion install`, or eval).
 if [ "$funcstack[1]" = "_putpaws" ]; then
   _putpaws "$@"
-else
+elif (( $+functions[compdef] )); then
   compdef _putpaws putpaws
+  # Take `bundle` only when nothing else completes it.
+  (( $+_comps[bundle] )) || compdef _putpaws_bundle bundle
 fi

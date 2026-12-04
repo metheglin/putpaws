@@ -70,7 +70,7 @@ class CompletionTest < Putpaws::TestCase
     assert_match(/\A#compdef putpaws\n/, Putpaws::Completion.script('zsh'))
     out, ok = putpaws('completion', 'fish')
     refute ok
-    assert_match(/Usage: putpaws completion zsh\|bash/, out)
+    assert_match(/putpaws completion zsh\|bash/, out)
   end
 
   def test_scripts_are_valid
@@ -141,7 +141,8 @@ class CompletionTest < Putpaws::TestCase
   end
 
   def test_completion_offers_the_shells
-    assert_equal %w[zsh bash], names('bash', '', 'completion')
+    assert_equal %w[install uninstall status zsh bash], names('bash', '', 'completion')
+    assert_equal %w[zsh bash], names('bash', '', 'completion', 'install')
     assert_empty names('bash', '', 'completion', 'zsh')
   end
 

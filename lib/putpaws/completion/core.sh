@@ -52,7 +52,17 @@ __putpaws_candidates() {
   fi
 
   if [ "$task" = completion ]; then
-    [ "$last" = completion ] && printf 'zsh\tzsh completion script\nbash\tbash completion script\n'
+    case $last in
+      completion)
+        printf '%s\t%s\n' \
+          install 'Set up Tab completion' \
+          uninstall 'Undo what install did' \
+          status 'Show what is installed' \
+          zsh 'Print the zsh script' \
+          bash 'Print the bash script'
+        ;;
+      install) printf 'zsh\tzsh\nbash\tbash\n' ;;
+    esac
     return 0
   fi
 
