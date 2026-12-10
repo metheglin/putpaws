@@ -72,22 +72,7 @@ namespace :ecs do
       next
     end
 
-    runner = Putpaws::Ecs::RunCommand.new(launch)
-    ecs_task = runner.run_ecs_task(**labels)
-    task_id = ecs_task.task_arn.split('/').last
-    puts "Task started: #{task_id} [#{labels[:group]}]"
-
-    if ENV['wait']
-      puts "Waiting for the task to stop..."
-      ecs_task = runner.wait_until_stopped(ecs_task.task_arn)
-      ctn = ecs_task.containers.detect{|c| c.name == runner.container_name}
-      exit_code = ctn && ctn.exit_code
-      puts "Task stopped: #{ecs_task.stopped_reason}"
-      raise "Command failed with exit code: #{exit_code.inspect}" unless exit_code == 0
-      puts "Command succeeded."
-    else
-      puts "The task terminates itself when the command finishes."
-    end
+    Putpaws::Ecs::RunCommand.new(launch).execute(labels: labels, wait: !!ENV['wait'])
   end
 
   desc "Update ECS service with force new deployment (redeploy). (Ex) desired=2 taskdef=my-family wait=true"
@@ -180,6 +165,30 @@ namespace :launch do
         value = value.map{|k, v| "#{k}=#{v}"}.join(' ') if value.is_a?(Hash)
         value = value.to_json if value.is_a?(Array)
         puts format("  %-18s %s", "#{field}:", value)
+      end
+    end
+  end
+end
+
+namespace :script do
+  desc "List the scripts of the environment (.putpaws/<environment>/scripts.json), started as run:<name>. No AWS access."
+  task :list do
+    require "putpaws/script_config"
+    app = fetch(:app)
+    scripts = Putpaws::ScriptConfig.all(app)
+    if scripts.empty?
+      puts "No script is defined in #{Putpaws::ScriptConfig.path(app)}"
+      next
+    end
+    scripts.each do |script|
+      puts format("%-24s %s", "run:#{script.name}", script.description)
+      line = "launch: #{script.launch}"
+      line += " command: #{Putpaws::Ecs::LaunchRequest.summarize_command(script.overrides[:command])}" if script.overrides[:command]
+      line += " (wait)" if script.wait?
+      line += " (confirm)" if script.confirm?
+      puts "  #{line}"
+      script.params.each do |param|
+        puts "  #{param.name}=  #{param.summary.delete_prefix("#{param.name} ")}#{param.description ? "  #{param.description}" : ''}"
       end
     end
   end

@@ -1,4 +1,4 @@
-desc "Show the settings of the environment with its launches and schedules. No AWS access."
+desc "Show the settings of the environment with its launches, schedules and scripts. No AWS access."
 task :info do
   app = fetch(:app)
   row = ->(key, value){ puts format("%-26s %s", "#{key}:", value) unless value.nil? }
@@ -28,6 +28,15 @@ task :info do
     puts "schedules:"
     schedules.each do |schedule|
       row.call("  #{schedule.name}", "launch=#{schedule.launch} #{schedule.args[:schedule_expression]}".strip)
+    end
+  end
+
+  require 'putpaws/script_config'
+  scripts = Putpaws::ScriptConfig.all(app)
+  unless scripts.empty?
+    puts "scripts:"
+    scripts.each do |script|
+      row.call("  run:#{script.name}", ["launch=#{script.launch}", script.description].compact.join(' '))
     end
   end
 end

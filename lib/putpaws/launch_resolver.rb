@@ -8,11 +8,11 @@ require 'putpaws/infra_target_config'
 #
 #   1. defaults of the task definition (putpaws passes nothing)
 #   2. the named launch of the environment (launch.json)
-#   3. for a schedule: the overrides written in schedule.json
+#   3. for a schedule / a script: the overrides written in schedule.json / scripts.json
 #   4. for a manual run: the command-line parameters
 #
 # `env` is merged name by name; every other field is replaced as a whole.
-# `ecs:run`, `ecs:shell` and the scheduler all go through here.
+# `ecs:run`, `ecs:shell`, `run:<script>` and the scheduler all go through here.
 class Putpaws::LaunchResolver
   def self.resolve(application:, launch: nil, overrides: [])
     new(application: application, launch: launch, overrides: overrides).resolve

@@ -36,6 +36,9 @@ __putpaws_candidates() {
 
   case $cur in
     *=*)
+      case $task in
+        run:?*) __putpaws_script_values "$env" "${task#run:}" "${cur%%=*}" ;;
+      esac
       __putpaws_values "$env" "${cur%%=*}"
       return 0
       ;;
@@ -47,6 +50,7 @@ __putpaws_candidates() {
       __putpaws_global_tasks
     else
       __putpaws_env_tasks
+      __putpaws_scripts "$env"
     fi
     return 0
   fi
@@ -67,6 +71,10 @@ __putpaws_candidates() {
   fi
 
   __putpaws_params "$task" "$@"
+  case $task in
+    run:?*) __putpaws_script_params "$env" "${task#run:}" "$@" ;;
+  esac
+  return 0
 }
 
 __putpaws_root() {
@@ -109,6 +117,7 @@ __putpaws_env_tasks() {
   printf '%s\t%s\n' \
     info 'Settings, launches and schedules (no AWS access)' \
     launch:list 'List launches (no AWS access)' \
+    script:list 'List scripts, started as run:<name> (no AWS access)' \
     ecs:run 'Run a command on a temporary task' \
     ecs:shell 'Start a temporary task and attach to it' \
     ecs:attach 'Attach to a running task' \
@@ -126,6 +135,7 @@ __putpaws_task_params() {
   case $1 in
     ecs:run) echo 'launch target network cmd container cpu memory env ephemeral_storage task_role capacity_provider started_by group save dry wait' ;;
     ecs:shell) echo 'launch target network container cpu memory env ephemeral_storage task_role capacity_provider started_by group save dry ttl keep' ;;
+    run:*) echo 'cmd container cpu memory env ephemeral_storage task_role capacity_provider started_by group dry wait yes' ;;
     ecs:attach) echo 'container' ;;
     ecs:forward) echo 'container remote local' ;;
     ecs:deploy) echo 'desired taskdef wait' ;;
@@ -157,6 +167,7 @@ __putpaws_param_description() {
     wait) echo 'wait until it finishes' ;;
     ttl) echo 'time to live (Ex: 45m, 2h)' ;;
     keep) echo 'keep the task after exiting' ;;
+    yes) echo 'skip the confirmation' ;;
     remote) echo 'host:port (Ex: db-host:3306)' ;;
     local) echo 'local port (Ex: :1050)' ;;
     desired) echo 'desired count' ;;
@@ -203,7 +214,7 @@ __putpaws_values() {
     profile) __putpaws_json_keys "$root/operators.json" ;;
     service) __putpaws_provisioned ;;
     capacity_provider) printf '%s\n' FARGATE FARGATE_SPOT ;;
-    dry|wait|keep|all) echo true ;;
+    dry|wait|keep|all|yes) echo true ;;
     branch) git for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null ;;
     tag) git tag 2>/dev/null ;;
   esac | while IFS= read -r v; do
@@ -233,5 +244,90 @@ __putpaws_provisioned() {
     name=${name##*/}
     echo "$name"
   done
+  return 0
+}
+
+# Scripts of the environment (scripts.json), offered as run:<name>.
+__putpaws_scripts() {
+  local file
+  [ -n "$1" ] || return 0
+  file="$(__putpaws_root)/$1/scripts.json"
+  [ -f "$file" ] || return 0
+  command -v ruby >/dev/null 2>&1 || return 0
+  ruby -rjson -e '
+    data = JSON.parse(File.read(ARGV[0], encoding: "UTF-8"))
+    exit unless data.is_a?(Hash)
+    data.each do |name, script|
+      script = {} unless script.is_a?(Hash)
+      desc = script["description"].to_s
+      desc = "script (launch: #{script["launch"]})" if desc.strip.empty?
+      puts "run:#{name}\t#{desc.gsub(/\s+/, " ").strip}"
+    end
+  ' "$file" 2>/dev/null
+  return 0
+}
+
+# Reads a script of scripts.json:
+#   __putpaws_script_json params <file> <script>        "name<TAB>description" per param
+#   __putpaws_script_json values <file> <script> <key>  the values a param takes
+__putpaws_script_json() {
+  [ -f "$2" ] || return 0
+  command -v ruby >/dev/null 2>&1 || return 0
+  ruby -rjson -e '
+    mode, file, name, key = ARGV
+    data = JSON.parse(File.read(file, encoding: "UTF-8"))
+    script = data.is_a?(Hash) ? data[name] : nil
+    params = script.is_a?(Hash) ? script["params"] : nil
+    exit unless params.is_a?(Hash)
+    if mode == "params"
+      params.each do |param, spec|
+        spec = {} unless spec.is_a?(Hash)
+        notes = [spec["description"]]
+        notes << "(required)" if spec["required"] == true
+        notes << "(default: #{spec["default"]})" unless spec["default"].nil?
+        desc = notes.compact.join(" ")
+        desc = "env #{spec["env"] || param.upcase}" if desc.strip.empty?
+        puts "#{param}\t#{desc.gsub(/\s+/, " ").strip}"
+      end
+    else
+      spec = params[key]
+      exit unless spec.is_a?(Hash)
+      if spec["enum"].is_a?(Array)
+        puts spec["enum"].map(&:to_s)
+      elsif spec["type"] == "boolean"
+        puts %w[true false]
+      end
+    end
+  ' "$1" "$2" "$3" "${4-}" 2>/dev/null
+  return 0
+}
+
+# Parameters of a script (run:<name>), leaving out those already given.
+__putpaws_script_params() {
+  local env script key desc w given
+  env=$1
+  script=$2
+  shift 2
+  [ -n "$env" ] || return 0
+  __putpaws_script_json params "$(__putpaws_root)/$env/scripts.json" "$script" |
+    while IFS='	' read -r key desc; do
+      [ -n "$key" ] || continue
+      given=
+      for w in "$@"; do
+        case $w in "$key="*) given=1 ;; esac
+      done
+      [ -n "$given" ] || printf '%s=\t%s\n' "$key" "$desc"
+    done
+  return 0
+}
+
+# Values of a script parameter, printed as "key=value".
+__putpaws_script_values() {
+  local v
+  [ -n "$1" ] || return 0
+  __putpaws_script_json values "$(__putpaws_root)/$1/scripts.json" "$2" "$3" |
+    while IFS= read -r v; do
+      [ -n "$v" ] && printf '%s=%s\t\n' "$3" "$v"
+    done
   return 0
 }

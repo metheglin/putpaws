@@ -48,7 +48,7 @@ module Putpaws
           This project uses the putpaws gem for AWS/ECS operations (logs, deploy, migrations, one-off tasks).
           Read `.claude/skills/putpaws/SKILL.md` for commands and safety notes before running AWS operations.
           Quick reference: environments are the folders under `.putpaws/` that hold `application.json`;
-          `bundle exec putpaws <environment> info` shows the settings, launches and schedules without touching AWS.
+          `bundle exec putpaws <environment> info` shows the settings, launches, schedules and scripts without touching AWS.
           #{END_MARK}
         MD
       end
@@ -79,9 +79,11 @@ module Putpaws
 
           ## Read-only commands (safe to run without asking)
 
-          - `bundle exec putpaws <environment> info` — settings, launches and schedules, no AWS access
+          - `bundle exec putpaws <environment> info` — settings, launches, schedules and scripts, no AWS access
+          - `bundle exec putpaws <environment> script:list` — scripts (saved ecs:run commands), no AWS access
           - `bundle exec putpaws <environment> launch:list` — launches with every field, no AWS access
           - `bundle exec putpaws <environment> ecs:run launch=<name> dry=true` — show what would be started, starts nothing
+          - `bundle exec putpaws <environment> run:<script> dry=true` — show what a script would start, starts nothing
           - `bundle exec putpaws <environment> scheduler:deploy schedule=<name> dry=true` — show the schedule that would be deployed
           - `bundle exec putpaws <environment> log:tail since=2h` — CloudWatch logs (units: s/m/h/d/w, add `for=1h` to bound the range)
           - `bundle exec putpaws <environment> log:tailf` — follow logs (long-running; prefer `log:tail` in automation)
@@ -93,6 +95,9 @@ module Putpaws
             — runs a one-off command on a temporary Fargate task and exits non-zero on failure.
             The best choice for migrations and rake tasks. Non-interactive as long as `launch=` is given.
             A launch that saves its own `command` needs no `cmd=`.
+          - `bundle exec putpaws <environment> run:<script>` — start a script of `scripts.json` (a saved ecs:run).
+            A script with `"confirm": true` asks before starting; `yes=true` skips the question (only after the user agreed).
+            Scripts may take params as `<name>=<value>` (see `script:list`); they reach the task as environment variables.
           - `bundle exec putpaws <environment> ecs:deploy wait=true` — redeploy the service (force new deployment)
           - `bundle exec putpaws <environment> code_build:build branch=main` — start the CI build (build + push + deploy per buildspec)
           - `bundle exec putpaws <environment> scheduler:deploy schedule=<name>` — deploy a schedule to EventBridge Scheduler
@@ -109,6 +114,7 @@ module Putpaws
           - `.putpaws/<environment>/application.json` — region / cluster and the prefixes that find tasks, logs and builds
           - `.putpaws/<environment>/launch.json` — named launches (`target` / `network` + overrides)
           - `.putpaws/<environment>/schedule.json` — schedules (a launch name + when to run)
+          - `.putpaws/<environment>/scripts.json` — scripts (a launch name + overrides + wait / confirm + params), started as `run:<name>`
           - `.putpaws/infra.json` — parts shared by all environments: network (subnets/security groups) and target (cluster/taskdef)
           - `.putpaws/operators.json` — operator permission profiles
           - `.putpaws/provisioning/<service>/` — provisioning inputs (provision.json), state, IAM role drafts

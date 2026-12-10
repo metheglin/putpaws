@@ -12,6 +12,20 @@ class CompletionTest < Putpaws::TestCase
     write_json('minaone-staging/application.json', application_data.merge(cluster: 'minaone-staging'))
     write_json('provisioning/minaone-production/provision.json', {service_name: ENVIRONMENT})
     write_json('operators.json', {developer: {groups: %w[logs]}})
+    write_json("#{ENVIRONMENT}/scripts.json", {
+      migrate: {description: "DB\tmigration\nnow", launch: 'app', command: 'bin/rails db:migrate'},
+      seed: {launch: 'seed'},
+      notify: {
+        launch: 'app',
+        command: ['bin/rails', 'runner', "User.find(ENV['USER_ID']).notify!"],
+        params: {
+          user_id: {type: 'integer', required: true, description: 'users.id'},
+          channel: {enum: %w[mail slack], default: 'mail'},
+          dry_run: {type: 'boolean', default: true},
+          note: {},
+        },
+      },
+    })
     @scripts = {}
     %w[zsh bash].each do |shell|
       path = File.join(project_dir, "putpaws.#{shell}")
@@ -102,7 +116,8 @@ class CompletionTest < Putpaws::TestCase
   # added later cannot be forgotten here.
   def test_offered_tasks_follow_the_task_list
     offered = names('bash', '') - %w[minaone-production minaone-staging completion]
-    offered += names('bash', '', ENVIRONMENT)
+    # run:<script> come from scripts.json, not from the task list.
+    offered += names('bash', '', ENVIRONMENT).reject{|t| t.start_with?('run:')}
     assert_equal public_tasks.sort, offered.sort
   end
 
@@ -140,6 +155,45 @@ class CompletionTest < Putpaws::TestCase
     assert_empty names('bash', 'launch=', 'ecs:run')
   end
 
+  def test_scripts_are_offered_as_run_tasks
+    %w[bash zsh].each do |shell|
+      tasks = names(shell, '', ENVIRONMENT)
+      assert_includes tasks, 'run:migrate', shell
+      assert_includes tasks, 'run:seed', shell
+      assert_includes tasks, 'script:list', shell
+      assert_equal %w[run:migrate run:seed run:notify], tasks.grep(/\Arun:/), shell
+      assert_empty names(shell, '', 'minaone-staging').grep(/\Arun:/), shell
+    end
+    lines = candidates('bash', '', ENVIRONMENT)
+    assert_includes lines, ["run:migrate", "DB migration now"]
+    assert_includes lines, ["run:seed", "script (launch: seed)"]
+  end
+
+  def test_parameters_of_run_scripts_cover_what_they_read
+    params = names('bash', '', ENVIRONMENT, 'run:migrate').map{|w| w.chomp('=')}
+    expected = Putpaws::Ecs::LaunchRequest::OVERRIDE_PARAMS.keys - %w[target network] + %w[dry wait yes started_by group]
+    assert_equal expected.sort, params.sort
+    assert_equal %w[yes=true], names('bash', 'yes=', ENVIRONMENT, 'run:migrate')
+  end
+
+  def test_parameters_of_a_script_are_offered
+    %w[bash zsh].each do |shell|
+      params = names(shell, '', ENVIRONMENT, 'run:notify')
+      assert_empty %w[user_id= channel= dry_run= note= cmd= wait= yes=] - params, shell
+      refute_includes names(shell, '', ENVIRONMENT, 'run:notify', 'user_id=1'), 'user_id=', shell
+      refute_includes names(shell, '', ENVIRONMENT, 'run:seed'), 'user_id=', shell
+      assert_equal %w[channel=mail channel=slack], names(shell, 'channel=', ENVIRONMENT, 'run:notify'), shell
+      assert_equal %w[dry_run=true dry_run=false], names(shell, 'dry_run=', ENVIRONMENT, 'run:notify'), shell
+      assert_empty names(shell, 'note=', ENVIRONMENT, 'run:notify'), shell
+    end
+    lines = candidates('bash', '', ENVIRONMENT, 'run:notify')
+    assert_includes lines, ['user_id=', 'users.id (required)']
+    assert_includes lines, ['channel=', '(default: mail)']
+    assert_includes lines, ['note=', 'env NOTE']
+    assert_equal ['channel='], bash_reply("putpaws #{ENVIRONMENT} run:notify cha")
+    assert_equal ['slack '], bash_reply("putpaws #{ENVIRONMENT} run:notify channel=sl")
+  end
+
   def test_completion_offers_the_shells
     assert_equal %w[install uninstall status zsh bash], names('bash', '', 'completion')
     assert_equal %w[zsh bash], names('bash', '', 'completion', 'install')
@@ -153,6 +207,7 @@ class CompletionTest < Putpaws::TestCase
     assert_equal ['launch='], bash_reply("putpaws #{ENVIRONMENT} ecs:run lau")
     assert_equal ['seed '], bash_reply("putpaws #{ENVIRONMENT} ecs:run launch=se")
     assert_equal ['list '], bash_reply("putpaws #{ENVIRONMENT} launch:l")
+    assert_equal ['migrate '], bash_reply("putpaws #{ENVIRONMENT} run:m")
     assert_equal ['launch='], bash_reply("bin/putpaws #{ENVIRONMENT} ecs:run lau")
     assert_equal %w[info iam:grant], bash_reply("putpaws #{ENVIRONMENT} i").map(&:strip)
     assert_empty bash_reply("putpaws #{ENVIRONMENT} ecs:run launch=nope")

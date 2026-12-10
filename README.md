@@ -27,7 +27,8 @@ Settings live in one folder per environment. Inside an environment, what you nee
 ├── awesome-api-production/     # one folder per environment (folder name = first argument)
 │   ├── application.json        # environment settings: region / cluster + prefixes to find tasks, logs, builds
 │   ├── launch.json             # named launches: which task definition, on which network, with which overrides
-│   └── schedule.json           # schedules: a launch + when to run it
+│   ├── schedule.json           # schedules: a launch + when to run it
+│   └── scripts.json            # scripts: an ecs:run you repeat, started as run:<name>
 ├── awesome-api-staging/
 │   └── ...
 └── provisioning/               # provisioning inputs and state
@@ -39,6 +40,7 @@ Settings live in one folder per environment. Inside an environment, what you nee
 | `<environment>/application.json` | operate what is running | putpaws | generates / updates the keys it knows |
 | `<environment>/launch.json` | named launches | you | adds missing names only, never rewrites |
 | `<environment>/schedule.json` | schedules | you | never touched |
+| `<environment>/scripts.json` | scripts (`run:<name>`) | you | never touched |
 
 - The environments are the folders right under `.putpaws/` that hold `application.json`.
 - A **launch** is a named combination of task definition, network and overrides.
@@ -160,7 +162,7 @@ bundle exec putpaws awesome-api-staging iam:grant profile=developer
 }
 ```
 
-Groups map to putpaws command namespaces: `attach` (ecs:attach/forward), `shell` (ecs:shell/run —
+Groups map to putpaws command namespaces: `attach` (ecs:attach/forward), `shell` (ecs:shell/run and run:<script> —
 note this implies reading all secrets of the service), `deploy` (ecs:deploy), `logs` (log:*),
 `codebuild` (code_build:build), `scheduler` (scheduler:deploy).
 `extra_statements` on a profile appends raw IAM statements.
@@ -182,7 +184,7 @@ bundle exec putpaws away
 
 ### Info
 
-Show the settings of an environment with its launches and schedules, without touching AWS
+Show the settings of an environment with its launches, schedules and scripts, without touching AWS
 
 ```
 bundle exec putpaws awesome-api-staging info
@@ -293,13 +295,47 @@ A launch is resolved in this order every time; later ones win field by field:
 
 1. defaults of the task definition (putpaws passes nothing)
 2. the launch in `launch.json`
-3. for a schedule: the overrides written in `schedule.json`
+3. for a schedule / a script: the overrides written in `schedule.json` / `scripts.json`
 4. for a manual run: the command-line parameters
 
 `env` is merged name by name; every other field is replaced as a whole.
 Before anything starts, putpaws checks that `target` and `network` exist in `infra.json` and that the
 cluster of the target is the cluster of the environment (`region` / `cluster` of `application.json`),
 so a launch that points at the parts of another environment by mistake is stopped.
+
+### Scripts
+
+Commands you run with `ecs:run` again and again can be saved in `scripts.json` and started by name.
+
+```
+bundle exec putpaws awesome-api-staging run:migrate
+
+# Override part of the script for this run only
+bundle exec putpaws awesome-api-staging run:seed memory=32768 wait=false
+
+# Show what would be started, and start nothing
+bundle exec putpaws awesome-api-staging run:migrate dry=true
+
+# A script with params (see scripts.json below)
+bundle exec putpaws awesome-api-production run:notify-user user_id=123 channel=slack
+
+# List the scripts with their params (no AWS access)
+bundle exec putpaws awesome-api-staging script:list
+```
+
+| Parameter | Meaning |
+|---|---|
+| `<param>=` | a parameter of the script (`params`), passed to the task as its environment variable |
+| `cmd=` / `container=` / `cpu=` / `memory=` / `env=` ... | override the launch for this run only, as on `ecs:run` |
+| `wait=true` / `wait=false` | override `wait` of the script |
+| `started_by=` / `group=` | override the labels of the started task |
+| `dry=true` | show what would be started, and start nothing |
+| `yes=true` | start a `"confirm": true` script without asking |
+
+`launch=` / `target=` / `network=` / `save=` are not taken: the script decides the launch.
+A name the script does not take is an error, so a typo never runs the script without the value.
+With Tab completion, `run:<Tab>` offers the scripts of the environment with their descriptions,
+and `run:<name> <Tab>` its params (and the values of `enum` / `boolean` params).
 
 ### Scheduler
 
@@ -519,6 +555,93 @@ A schedule is the name of a launch of the same environment plus when to run it.
 - Launch fields written here (`command` / `env` / `cpu` ...) override the launch for this schedule only.
 - Everything else (`schedule_expression` ...) is passed to EventBridge Scheduler
   `create_schedule` / `update_schedule` as it is.
+
+### `.putpaws/<environment>/scripts.json`
+
+A script is an `ecs:run` saved under a name: the name of a launch of the same environment,
+overrides of it, and how the run behaves. It is started as `putpaws <environment> run:<name>`.
+
+```
+{
+  "migrate": {
+    "description": "DB migration",
+    "launch": "app",
+    "command": "bin/rails db:migrate",
+    "wait": true,
+    "confirm": true
+  },
+  "seed": {
+    "description": "Heavy seed on a bigger task",
+    "launch": "seed",
+    "cpu": 4096,
+    "memory": 16384
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `launch` | required. A name in `launch.json` of the same environment |
+| `command` / `container` / `env` / `cpu` / `memory` / `ephemeral_storage` / `task_role` / `capacity_provider` | override the launch for this script only, as in `schedule.json` |
+| `description` | shown by `script:list`, `info` and Tab completion |
+| `wait` | `true` waits until the task stops and fails unless the command exits 0 |
+| `confirm` | `true` shows what will be started and asks before starting it. Pass `yes=true` to skip |
+| `started_by` / `group` | labels of the started task. Default: `putpaws-run` / `putpaws-run:<name>` |
+| `params` | parameters given as `<name>=<value>` on the command line (below) |
+
+- A command is required, written either in the script or in its launch.
+  It can be an array (`["bin/rails", "runner", "..."]`), which runs without `/bin/sh -c` and needs no shell quoting.
+- Unknown keys are an error, so a typo does not go unnoticed.
+- Script names use letters, numbers, `-` and `_`.
+
+#### params
+
+A value given as `<name>=<value>` reaches the task as an environment variable, never inside the command,
+so whatever the value contains (quotes, `;`, spaces) it cannot change the command. The code reads it from `ENV`.
+
+```
+{
+  "notify-user": {
+    "description": "Notify a user",
+    "launch": "app",
+    "command": ["bin/rails", "runner", "User.find(ENV['USER_ID']).notify!(channel: ENV['CHANNEL'], dry_run: ENV['DRY_RUN'] == 'true')"],
+    "params": {
+      "user_id": { "env": "USER_ID", "type": "integer", "required": true, "description": "users.id" },
+      "batch":   { "type": "integer", "default": 500 },
+      "dry_run": { "type": "boolean", "default": true },
+      "channel": { "enum": ["mail", "slack"], "default": "mail" },
+      "note":    { "env": "NOTE" }
+    },
+    "confirm": true
+  }
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `env` | the environment variable to set. Default: the name in upper case (`batch` → `BATCH`) |
+| `type` | `string` (default) / `integer` / `number` / `boolean`. A check of the form of the value (below) |
+| `enum` | the values it accepts |
+| `required` | `true`: the script does not start without it |
+| `default` | used when it is not given. A string, a number or true / false |
+| `description` | shown by `script:list`, the error of a missing param and Tab completion |
+
+- Values on the command line and environment variables are always strings, so `type` checks the form
+  and passes the value as a string: convert it in the code (`ENV['BATCH'].to_i`) when needed.
+  - `integer`: `-?\d+` / `number`: `-?\d+(\.\d+)?`
+  - `boolean`: `true` / `false` (also `1` / `0`, `yes` / `no`, `on` / `off`), passed as `true` or `false`
+  - `string` passes the value as it is: use it for values with leading zeros such as `00123`
+- Defaults are checked against `type` / `enum` when `scripts.json` is read, so a wrong default fails before anything starts.
+  `required` and `default` cannot be written together.
+- A param with neither a value nor a default sets no environment variable at all, so the code can tell
+  "not given" (`ENV.fetch('NOTE', nil)` is nil) from an empty string.
+- Values are applied over the `env` of the launch and the script; `env=` on the command line still wins over them.
+- Only names written on the command line are taken as params: a variable that merely exists in your shell is not.
+- A param cannot use a name `run:` already takes (`cmd`, `cpu`, `wait`, `yes` ...).
+- With `confirm`, the values are shown before the question. `dry=true` shows them too.
+  A default on the safe side (`"dry_run": {"default": true}`) keeps a forgotten value from doing harm.
+- Keep the code in `scripts.json` to one-liners. Longer code belongs in the application
+  (a rake task, or `bin/rails runner script/ops/notify_user.rb`) where it is reviewed and tested.
 
 ## Migrating from 0.1.x
 

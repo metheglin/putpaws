@@ -64,6 +64,27 @@ module Putpaws::Ecs
       res.tasks.first
     end
 
+    # Start the task and report it, as ecs:run and run:<script> do.
+    # With wait: wait until it stops and raise unless the command exited 0.
+    def execute(labels:, wait:, io: $stdout)
+      ecs_task = run_ecs_task(**labels)
+      task_id = ecs_task.task_arn.split('/').last
+      io.puts "Task started: #{task_id} [#{labels[:group]}]"
+      unless wait
+        io.puts "The task terminates itself when the command finishes."
+        return ecs_task
+      end
+
+      io.puts "Waiting for the task to stop..."
+      ecs_task = wait_until_stopped(ecs_task.task_arn)
+      ctn = ecs_task.containers.detect{|c| c.name == container_name}
+      exit_code = ctn && ctn.exit_code
+      io.puts "Task stopped: #{ecs_task.stopped_reason}"
+      raise "Command failed with exit code: #{exit_code.inspect}" unless exit_code == 0
+      io.puts "Command succeeded."
+      ecs_task
+    end
+
     def wait_until_attachable(task_arn, timeout: 600, interval: 5)
       deadline = Time.now + timeout
       loop do
