@@ -32,7 +32,7 @@ module Putpaws
       to the end of ~/.zshrc or ~/.bashrc, between these two comments:
         #{BEGIN_MARK}
         #{END_MARK}
-      Nothing else is changed. Re-run install after updating putpaws.
+      Nothing else is changed. When a newer putpaws runs, it updates the installed script by itself.
     TEXT
 
     def self.script(shell)
@@ -45,6 +45,20 @@ module Putpaws
 
     def self.read(name)
       File.read(File.join(DIR, name), encoding: 'UTF-8')
+    end
+
+    # Called on every putpaws command: an installed script made by an older
+    # putpaws is rewritten with this version's, so completion follows the
+    # gem without re-running install. Only scripts that install put in place
+    # are touched (never the rc file), and never with an older version, so
+    # projects on different putpaws versions do not undo each other.
+    # Never fails the command it runs before.
+    def self.refresh!(home: ENV['HOME'])
+      return [] if home.to_s.empty?
+      installer = Installer.new(home: home)
+      SHELLS.select{|shell| installer.refresh(shell)}
+    rescue StandardError
+      []
     end
 
     # Returns the exit status.
@@ -175,6 +189,22 @@ module Putpaws
         0
       end
 
+      # Rewrite the installed script when it is older than this putpaws.
+      # Returns true when it was rewritten.
+      def refresh(shell)
+        file = script_path(shell)
+        version = installed_version(file)
+        return false unless version && outdated?(version)
+        File.write(file, Completion.script(shell), encoding: 'UTF-8')
+        true
+      end
+
+      def outdated?(version)
+        Gem::Version.new(version) < Gem::Version.new(Putpaws::VERSION)
+      rescue ArgumentError
+        false
+      end
+
       def status
         SHELLS.each do |shell|
           out.puts shell
@@ -185,8 +215,10 @@ module Putpaws
             "not installed"
           elsif version == Putpaws::VERSION
             "#{file} (putpaws #{version})"
+          elsif version && outdated?(version)
+            "#{file} (putpaws #{version}; the next putpaws command updates it to #{Putpaws::VERSION})"
           else
-            "#{file} (putpaws #{version || '?'}; `putpaws completion install #{shell}` updates it to #{Putpaws::VERSION})"
+            "#{file} (putpaws #{version || '?'}; made by another putpaws than this #{Putpaws::VERSION})"
           end
           loaded = read(rc).match?(BLOCK)
           out.puts "  script:  #{script_line}"

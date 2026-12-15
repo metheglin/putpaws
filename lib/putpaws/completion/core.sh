@@ -4,7 +4,9 @@
 #   __putpaws_candidates <word being completed> <completed words after `putpaws`>...
 #
 # Prints one candidate per line as "word<TAB>description". A word ending in
-# `=` is a parameter name: the shell adds no space after it.
+# `=` is a parameter name: the shell adds no space after it. A parameter of a
+# script (run:<name>) has a third field, "script", so that zsh can show them
+# apart from the parameters every script takes.
 # Everything is read from .putpaws/ of the current directory. JSON keys are
 # read with ruby; nothing else starts a process, so a Tab stays quick.
 
@@ -70,10 +72,10 @@ __putpaws_candidates() {
     return 0
   fi
 
-  __putpaws_params "$task" "$@"
   case $task in
     run:?*) __putpaws_script_params "$env" "${task#run:}" "$@" ;;
   esac
+  __putpaws_params "$task" "$@"
   return 0
 }
 
@@ -316,7 +318,7 @@ __putpaws_script_params() {
       for w in "$@"; do
         case $w in "$key="*) given=1 ;; esac
       done
-      [ -n "$given" ] || printf '%s=\t%s\n' "$key" "$desc"
+      [ -n "$given" ] || printf '%s=\t%s\tscript\n' "$key" "$desc"
     done
   return 0
 }

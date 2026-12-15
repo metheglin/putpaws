@@ -4,5 +4,8 @@ if ARGV.first == 'completion'
   require "putpaws/completion"
   exit Putpaws::Completion.run(ARGV.drop(1))
 end
+# An installed completion script follows the version of putpaws.
+require "putpaws/completion"
+Putpaws::Completion.refresh!
 require "putpaws/all"
 Putpaws::Application.new.run

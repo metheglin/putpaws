@@ -187,9 +187,12 @@ class CompletionTest < Putpaws::TestCase
       assert_empty names(shell, 'note=', ENVIRONMENT, 'run:notify'), shell
     end
     lines = candidates('bash', '', ENVIRONMENT, 'run:notify')
-    assert_includes lines, ['user_id=', 'users.id (required)']
-    assert_includes lines, ['channel=', '(default: mail)']
-    assert_includes lines, ['note=', 'env NOTE']
+    # The third field marks the parameters of the script itself.
+    assert_includes lines, ['user_id=', "users.id (required)\tscript"]
+    assert_includes lines, ['channel=', "(default: mail)\tscript"]
+    assert_includes lines, ['note=', "env NOTE\tscript"]
+    assert_includes lines, ['cmd=', 'command to run']
+    assert_equal 'user_id=', lines.first.first, 'the parameters of the script come first'
     assert_equal ['channel='], bash_reply("putpaws #{ENVIRONMENT} run:notify cha")
     assert_equal ['slack '], bash_reply("putpaws #{ENVIRONMENT} run:notify channel=sl")
   end
@@ -226,5 +229,21 @@ class CompletionTest < Putpaws::TestCase
     out = run_shell('zsh', code)
     assert_match(/^putpaws\|.*ecs\\:run:Run a command on a temporary task.*\|$/, out)
     assert_match(/^parameter\|.*launch=:name in launch\.json.*\|-S $/, out)
+  end
+
+  def test_zsh_shows_the_parameters_of_a_script_in_their_own_group
+    skip 'zsh is not installed' unless shell_available?('zsh')
+    code = <<~ZSH
+      compdef() { : }
+      _describe() { local name=$4; print -r -- "$3|${(j:,:)${(P@)name}}|${@[5,-1]}" }
+      . #{@scripts['zsh']}
+      words=(putpaws #{ENVIRONMENT} run:notify ''); CURRENT=4; PREFIX=; _putpaws
+    ZSH
+    out = run_shell('zsh', code)
+    own = out[/^script parameter\|(.*)\|(.*)$/, 1]
+    assert_equal 'user_id=:users.id (required),channel=:(default: mail),dry_run=:(default: true),note=:env NOTE', own
+    assert_match(/^script parameter\|.*\|-S  -J script-parameters$/, out)
+    assert_match(/^parameter\|cmd=:command to run,/, out)
+    refute_match(/^parameter\|.*user_id=/, out)
   end
 end

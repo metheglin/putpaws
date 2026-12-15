@@ -395,7 +395,9 @@ gem 'putpaws'
 ### Shell completion
 
 Tab completes environments, tasks, parameter names and their values
-(launches, schedules, networks and targets are read from `.putpaws/` of the current directory).
+(launches, schedules, scripts, networks and targets are read from `.putpaws/` of the current directory).
+`run:<Tab>` offers the scripts of `scripts.json`, and `run:<name> <Tab>` the params of that script
+first (zsh shows them in a group of their own), then the parameters every script takes.
 Set it up once (zsh or bash, picked from `$SHELL`), then open a new terminal:
 
 ```
@@ -430,7 +432,9 @@ bundle exec putpaws completion status
 bundle exec putpaws completion uninstall
 ```
 
-Re-run `install` after updating putpaws to refresh the script; `status` tells when it is outdated.
+The installed script follows putpaws: when a newer putpaws runs any command, it rewrites
+`~/.putpaws/completion.<shell>` with its own (a new shell picks it up). It never goes back to an older
+version, so projects on different putpaws versions keep the newest, and it touches nothing else.
 Deleting `~/.putpaws/completion.zsh` alone also turns it off. Values are read with `ruby`, so it has
 to be on PATH. To set it up yourself instead, `putpaws completion zsh|bash` prints the script
 (as a zsh `#compdef` file it also works from a directory in `fpath`).
