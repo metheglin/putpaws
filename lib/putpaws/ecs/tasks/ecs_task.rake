@@ -34,7 +34,7 @@ namespace :ecs do
     aws.ecs_task = ecs_task
     cmd = aws.get_attach_command(container: ENV['container'])
     puts Shellwords.join(cmd)
-    system(*cmd)
+    Putpaws::Ecs::TaskCommand.run_session(cmd)
   end
 
   desc "Run port forwarding session. You need to enable ECS Exec on a specified task and also install session-manager-plugin."
@@ -55,7 +55,7 @@ namespace :ecs do
       local_port: local_port
     )
     puts Shellwords.join(cmd)
-    system(*cmd)
+    Putpaws::Ecs::TaskCommand.run_session(cmd)
   end
 
   desc "Run a command on a temporary ECS task started from a launch. The task terminates itself when the command finishes. (Ex) launch=app cmd='bundle exec rake db:migrate' wait=true cpu=1024 memory=2048 save=name dry=true started_by=name group=name"
@@ -138,7 +138,7 @@ namespace :ecs do
       aws.ecs_task = ecs_task
       cmd = aws.get_attach_command(container: runner.container_name)
       puts Shellwords.join(cmd)
-      system(*cmd)
+      Putpaws::Ecs::TaskCommand.run_session(cmd)
     ensure
       if ENV['keep']
         puts "Task #{task_id} keeps running and terminates itself within #{ttl} seconds."

@@ -8,6 +8,21 @@ module Putpaws::Ecs
       new(**config.ecs_command_params)
     end
 
+    # Run session-manager-plugin (attach / shell / forward) in the foreground.
+    #
+    # Ctrl+C sends SIGINT to every process in the foreground of the terminal:
+    # the plugin, which passes it to the remote side (so it stops only the
+    # command there, like rails console), and putpaws itself. putpaws must
+    # not stop there: it would cut the session, and ecs:shell would stop its
+    # task on the way out. So SIGINT is ignored here while the plugin runs,
+    # as `aws ecs execute-command` does. Returns what system returns.
+    def self.run_session(cmd)
+      previous = trap('INT', 'IGNORE')
+      system(*cmd)
+    ensure
+      trap('INT', previous || 'DEFAULT')
+    end
+
     attr_reader :ecs_client
     attr_reader :region, :cluster, :service, :task_name_prefix
     attr_accessor :ecs_task
